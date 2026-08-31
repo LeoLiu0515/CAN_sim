@@ -590,9 +590,11 @@ export function createScene(canvas, onStatus) {
       }
       spec.wheels = wheelNames;   // kept for reference only; groups drive everything below
 
-      // Orientation, ground height and wheel radius, all measured.
-      const fit = orientFromWheels(model, group, carRoot, groups.map((g) => g.centre));
-      if (!fit) throw new Error("wheel geometry found but orientation failed");
+      // Orientation only here - grounding and the wheel radius are finished
+      // below, after the wheels are straightened. See orientFromWheels's
+      // own comment for why that order is required, not just tidier.
+      const oriented = orientFromWheels(model, group, carRoot, groups);
+      if (!oriented) throw new Error("wheel geometry found but orientation failed");
 
       // Wheel pivots live on carRoot, not inside the model, so spinning them
       // is a rotation about carRoot's Z - the axle after orientation -
@@ -620,30 +622,59 @@ export function createScene(canvas, onStatus) {
         pivot.position.copy(carRoot.worldToLocal(worldCentre));
         pivot.updateMatrixWorld(true);
 
-        for (const w of objects) {
-          pivot.attach(w);   // preserves this object's world transform
+        for (const w of objects) pivot.attach(w);   // preserves each object's world transform
 
-          /* Straighten the wheel. Models are often shipped posed - one of
-           * these (a Sketchfab download) has both front wheels steered and
-           * cambered by different amounts, which reads as a permanent splay
-           * no matter how they are spun; this is a static "does it look
-           * crooked at rest" fix, unrelated to and unaffected by which axis
-           * it later spins around (that is pivot's own local Z, fixed by
-           * orientFromWheels, regardless of any child's own rotation).
-           * The fix is measured, not per-model: a wheel is a surface of
-           * revolution, so the axis of least spread of its vertices IS its
-           * axle, and the minimal rotation carrying that onto the car's
-           * axle line squares it up. Applied per attached object, since a
-           * geometry-clustered wheel can be several (tyre, rim, disc). */
-          const axle = measureAxle(w);
-          if (axle) {
-            if (axle.dot(axleTarget) < 0) axle.negate();
-            w.quaternion.premultiply(
-              new THREE.Quaternion().setFromUnitVectors(axle, axleTarget));
-          }
+        /* Straighten the wheel. Models are often shipped posed - one of
+         * these (a Sketchfab download) has both front wheels steered and
+         * cambered by different amounts, which reads as a permanent splay
+         * no matter how they are spun; this is a static "does it look
+         * crooked at rest" fix, unrelated to and unaffected by which axis
+         * it later spins around (that is pivot's own local Z, fixed by
+         * orientFromWheels, regardless of any child's own rotation).
+         *
+         * Measured ONCE from the pivot as a whole - not once per attached
+         * object - and the SAME resulting rotation applied to every object
+         * in it. A geometry-clustered wheel can be several pieces (tyre,
+         * rim, disc) that started out perfectly coincident; measuring and
+         * correcting each independently let their individually-estimated
+         * axles disagree by a few degrees, which is enough to visibly pull
+         * a wheel apart into its separate pieces once each was spinning
+         * about a slightly different axis - confirmed on the Porsche. One
+         * shared correction keeps whatever relative alignment the pieces
+         * originally had. */
+        const axle = measureAxle(pivot);
+        if (axle) {
+          if (axle.dot(axleTarget) < 0) axle.negate();
+          const correction = new THREE.Quaternion().setFromUnitVectors(axle, axleTarget);
+          for (const w of objects) w.quaternion.premultiply(correction);
         }
         pivots.push(pivot);
       }
+
+      // Ground and measure the wheel now that it is straightened - its
+      // axis-aligned box is only a tight fit, and only reads its true
+      // diameter, once the axle is actually along local Z. Pivots sit on
+      // carRoot as group's siblings, not its children, so grounding by
+      // moving group alone would desync the (already positioned) wheels
+      // from the body it just moved out from under them; shifting both by
+      // the same amount keeps them together, and is why pivot placement is
+      // deliberately still done in carRoot's frame, not group's, elsewhere
+      // in this file - see wheelC / body-position notes.
+      const wheelBox = new THREE.Box3();
+      for (const o of groups[0].objects) wheelBox.expandByObject(o);
+      const wheelRadius = (wheelBox.max.y - wheelBox.min.y) / 2;
+      const currentPivotY = pivots[0].getWorldPosition(new THREE.Vector3()).y;
+      const groundShift = currentPivotY - wheelRadius;
+      group.position.y -= groundShift;
+      for (const p of pivots) p.position.y -= groundShift;
+      carRoot.updateWorldMatrix(true, true);
+
+      const bodyBox = new THREE.Box3().setFromObject(model);
+      const fit = {
+        wheelRadius,
+        size: bodyBox.getSize(new THREE.Vector3()),
+        centre: bodyBox.getCenter(new THREE.Vector3()),
+      };
 
       shadow = addContactShadow(scene, fit, spec);
 
@@ -785,6 +816,29 @@ export function createScene(canvas, onStatus) {
     get garage() { return garage; },
     get garageError() { return garageError; },
     onCarChanged(fn) { onCarChanged = fn; },
+    // Live scene introspection for diagnosing exactly this kind of "looks
+    // wrong but the source file's own numbers check out" bug from outside -
+    // reading the actual runtime Object3D state directly, rather than
+    // re-guessing from the glTF file, which has repeatedly disagreed with
+    // what GLTFLoader actually built at runtime in this project.
+    _debug: {
+      get car() { return car; },
+      get carRoot() { return carRoot; },
+      get scene() { return scene; },
+      groundGap() {
+        if (!car) return null;
+        const bodyBox = new THREE.Box3().setFromObject(car.group);
+        const shadowBox = car.shadow ? new THREE.Box3().setFromObject(car.shadow) : null;
+        return {
+          bodyLowestY: bodyBox.min.y,
+          bodyCentreXZ: [ (bodyBox.min.x + bodyBox.max.x) / 2, (bodyBox.min.z + bodyBox.max.z) / 2 ],
+          shadowBoxXZ: shadowBox && [[shadowBox.min.x, shadowBox.max.x], [shadowBox.min.z, shadowBox.max.z]],
+          shadowY: shadowBox && shadowBox.min.y,
+          carRootY: carRoot.position.y,
+          groupY: car.group.position.y,
+        };
+      },
+    },
   };
 }
 
@@ -799,7 +853,8 @@ export function createScene(canvas, onStatus) {
  * why left/right identification does not have to be exact. The three
  * vectors then form a basis whose inverse rotates the car to face +X with
  * +Y up. */
-function orientFromWheels(model, group, carRoot, centres) {
+function orientFromWheels(model, group, carRoot, groups) {
+  const centres = groups.map((g) => g.centre);
   group.quaternion.identity();
   group.position.set(0, 0, 0);
   carRoot.updateWorldMatrix(true, true);
@@ -838,27 +893,18 @@ function orientFromWheels(model, group, carRoot, centres) {
   group.quaternion.setFromRotationMatrix(basis).invert();
   carRoot.updateWorldMatrix(true, true);
 
-  // Now that it is upright and facing +X, drop it onto the road and measure.
-  const box = new THREE.Box3().setFromObject(model);
-  group.position.y -= box.min.y;
-  carRoot.updateWorldMatrix(true, true);
-
-  // Wheel radius, derived rather than read off a named node - this has to
-  // work whether the wheels were found by name or by shape, and geometric
-  // clustering has no single node to measure. The car's lowest point is now
-  // sitting at y=0, and a wheel's own lowest point (its contact patch) IS
-  // the car's lowest point on any real car, so a wheel centre's height
-  // above the ground after this rotation and grounding - which is exactly
-  // what centres[0] becomes once carried through the same transform - is
-  // the radius, with no extra measurement needed.
-  const wheelRadius = centres[0].clone().applyQuaternion(group.quaternion).y + group.position.y;
-
-  const oriented = new THREE.Box3().setFromObject(model);
-  return {
-    wheelRadius,
-    size: oriented.getSize(new THREE.Vector3()),
-    centre: oriented.getCenter(new THREE.Vector3()),
-  };
+  // Deliberately no grounding and no radius measurement here. Both need a
+  // wheel's TIGHT bounding box, and a wheel straight off the model can be
+  // posed (steered, cambered) - its axis-aligned box read against a tilted
+  // disc is inflated past its true diameter, exactly the "posed wheel"
+  // problem measureAxle()'s straightening pass exists to fix. That pass
+  // runs after this function returns, on the wheel objects once they are
+  // in their own pivots - so grounding has to wait for it too, done by the
+  // caller once straightening has actually happened. Trying to ground here
+  // was worse than just early: a wheel-based measurement taken before
+  // straightening (radius read as 0.52 m on a real 0.38 m wheel here) is
+  // actively wrong, not merely premature.
+  return {};
 }
 
 /* Returns a wheel's axle direction in world space, or null if it has no
