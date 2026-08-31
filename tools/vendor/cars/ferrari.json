@@ -1,0 +1,47 @@
+{
+  "name": "458 Italia",
+  "credit": "Ferrari 458 Italia model by vicent091036",
+  "wheels": [
+    "wheel_fl",
+    "wheel_fr",
+    "wheel_rl",
+    "wheel_rr"
+  ],
+  "brakeLights": "taillight|lights_red",
+  "draco": true,
+  "ao": "/vendor/cars/ferrari_ao.png",
+  "aoSize": [
+    2.62,
+    5.2
+  ],
+  "reskin": {
+    "body": {
+      "color": 2051979,
+      "metalness": 0.55,
+      "roughness": 0.22,
+      "clearcoat": 1.0,
+      "clearcoatRoughness": 0.04
+    },
+    "trim": {
+      "color": 12897492,
+      "metalness": 1.0,
+      "roughness": 0.28
+    },
+    "glass": {
+      "color": 1120802,
+      "metalness": 0.0,
+      "roughness": 0.05,
+      "transparent": true,
+      "opacity": 0.55,
+      "clearcoat": 1.0
+    },
+    "map": {
+      "body": "body",
+      "glass": "glass",
+      "rim_fl": "trim",
+      "rim_fr": "trim",
+      "rim_rl": "trim",
+      "rim_rr": "trim"
+    }
+  }
+}

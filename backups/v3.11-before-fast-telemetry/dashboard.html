@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAN Bus Vehicle Visualizer</title>
+<style>
+:root{
+  --bg:#070a10;
+  --panel:#0e141d;
+  --panel-2:#131b26;
+  --line:#1f2b3a;
+  --text:#e6edf5;
+  --dim:#7d8ea3;
+  --cyan:#22d3ee;
+  --blue:#3b82f6;
+  --green:#34d399;
+  --amber:#fbbf24;
+  --red:#ef4444;
+  --shadow:0 10px 30px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background:
+    radial-gradient(1200px 700px at 50% -10%, #14203055 0%, transparent 60%),
+    var(--bg);
+  color:var(--text);
+  font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+}
+/* Faint scanlines - the "lab screen" look, kept very low contrast so it
+   never competes with the actual readouts. */
+body::after{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:99;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.018) 0 1px,transparent 1px 3px);
+}
+header{
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:14px 22px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#0c1219,#070a10);
+}
+h1{
+  font-size:15px;letter-spacing:.22em;text-transform:uppercase;
+  font-weight:600;margin:0;color:var(--text);
+}
+h1 span{color:var(--cyan)}
+.chips{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.chip{
+  display:flex;align-items:center;gap:7px;
+  font-size:11px;letter-spacing:.12em;text-transform:uppercase;
+  padding:6px 12px;border-radius:999px;
+  background:var(--panel-2);border:1px solid var(--line);color:var(--dim);
+}
+.chip b{color:var(--text);font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
+.dot.ok{background:var(--green);box-shadow:0 0 8px var(--green)}
+.dot.warn{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.dot.bad{background:var(--red);box-shadow:0 0 8px var(--red)}
+
+main{
+  display:grid;gap:14px;padding:16px 22px 28px;
+  grid-template-columns:minmax(240px,1fr) minmax(420px,1.8fr) minmax(240px,1fr);
+  grid-template-areas:
+    "tach scene speedo"
+    "pedals scene bus"
+    "nodes nodes nodes";
+  align-items:start;
+}
+@media (max-width:1100px){
+  main{grid-template-columns:1fr 1fr;
+    grid-template-areas:"scene scene" "tach speedo" "pedals bus" "nodes nodes";}
+}
+@media (max-width:680px){
+  main{grid-template-columns:1fr;
+    grid-template-areas:"scene" "speedo" "tach" "pedals" "bus" "nodes";}
+}
+.card{
+  background:linear-gradient(180deg,var(--panel),var(--panel-2));
+  border:1px solid var(--line);border-radius:14px;padding:14px;
+  box-shadow:var(--shadow);
+}
+.card h2{
+  font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--dim);margin:0 0 10px;font-weight:600;
+}
+#tach{grid-area:tach}
+#speedo{grid-area:speedo}
+#scene{grid-area:scene}
+#pedals{grid-area:pedals}
+#bus{grid-area:bus}
+#nodes{grid-area:nodes}
+
+/* ---- gauges ---- */
+.gauge{position:relative}
+.gauge svg{display:block;width:100%;height:auto}
+.gauge .readout{
+  position:absolute;left:0;right:0;top:52%;text-align:center;pointer-events:none;
+}
+.gauge .val{font-size:40px;font-weight:200;line-height:1;letter-spacing:-.02em}
+.gauge .unit{font-size:10px;letter-spacing:.24em;color:var(--dim);margin-top:6px}
+.tick{stroke:#33465c;stroke-width:2}
+.tick.major{stroke:#61798f;stroke-width:2.5}
+.tick-label{fill:var(--dim);font-size:11px;text-anchor:middle}
+.needle{stroke:var(--red);stroke-width:3;stroke-linecap:round}
+.needle-hub{fill:#1b2634;stroke:#33465c;stroke-width:2}
+
+/* ---- car scene ---- */
+#scene{display:flex;flex-direction:column}
+.stage{position:relative;width:100%;aspect-ratio:16/10;min-height:280px;
+  border-radius:10px;overflow:hidden;background:#05080d;
+  border:1px solid var(--line)}
+.stage canvas{display:block;width:100%;height:100%}
+.stage .hint{position:absolute;left:10px;bottom:9px;font-size:10px;
+  letter-spacing:.1em;color:#5c6f85;pointer-events:none;text-transform:uppercase}
+.stage .err{position:absolute;inset:0;display:none;place-items:center;
+  text-align:center;padding:24px;font-size:12px;color:var(--dim);line-height:1.7}
+.stage .loading{position:absolute;inset:0;display:grid;place-items:center;
+  font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);
+  pointer-events:none}
+/* Attribution for the vendored glTF car model - keep this visible. */
+.stage .credit{position:absolute;right:10px;bottom:9px;font-size:9px;
+  letter-spacing:.06em;color:#46586c;pointer-events:none}
+.viewbtns{position:absolute;right:9px;top:9px;display:flex;gap:6px}
+.viewbtns button{
+  font:inherit;font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+  padding:5px 10px;border-radius:6px;cursor:pointer;
+  background:#0c141de0;color:var(--dim);border:1px solid var(--line);
+}
+.viewbtns button:hover{color:var(--text);border-color:#31465c}
+.viewbtns button.on{color:var(--cyan);border-color:#1d4f5c;background:#0a1e26e0}
+.badge-row{display:flex;gap:8px;justify-content:center;margin-top:8px;flex-wrap:wrap}
+.badge{
+  font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  padding:5px 11px;border-radius:7px;border:1px solid var(--line);
+  background:#0b1119;color:var(--dim);
+}
+.badge.acc.on{color:var(--green);border-color:#1d5c46;background:#0d2119;
+  box-shadow:0 0 14px rgba(52,211,153,.22)}
+.badge.brk.on{color:var(--red);border-color:#6b2020;background:#210d0d;
+  box-shadow:0 0 14px rgba(239,68,68,.28)}
+
+/* ---- pedals ---- */
+.pedal{margin-bottom:12px}
+.pedal:last-child{margin-bottom:0}
+.pedal .top{display:flex;justify-content:space-between;align-items:baseline;
+  font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.pedal .top b{font-size:17px;font-weight:600;letter-spacing:0}
+.bar{height:12px;border-radius:7px;background:#0a0f16;
+  border:1px solid var(--line);margin-top:7px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:6px;
+  transition:width .1s linear}
+.bar.thr i{background:linear-gradient(90deg,#0e7490,var(--cyan));
+  box-shadow:0 0 14px rgba(34,211,238,.45)}
+.bar.brk i{background:linear-gradient(90deg,#7f1d1d,var(--red));
+  box-shadow:0 0 14px rgba(239,68,68,.45)}
+.sub{font-size:10px;color:var(--dim);margin-top:6px;letter-spacing:.06em}
+
+/* ---- last frame ---- */
+.frame-id{font-size:26px;font-weight:300;letter-spacing:.02em}
+.frame-name{font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--cyan);margin-top:2px}
+.bytes{display:flex;gap:6px;margin:12px 0 10px;flex-wrap:wrap}
+.byte{
+  font-family:Consolas,"SF Mono",Menlo,monospace;font-size:15px;
+  padding:7px 10px;border-radius:7px;background:#0a0f16;
+  border:1px solid var(--line);color:var(--text);
+}
+.kv{display:flex;justify-content:space-between;font-size:12px;
+  color:var(--dim);padding:4px 0;border-top:1px solid var(--line)}
+.kv b{color:var(--text);font-weight:500;
+  font-family:Consolas,"SF Mono",Menlo,monospace}
+.blocked{
+  border:1px solid #6b2020;background:#1a0c0c;border-radius:10px;
+  padding:14px;text-align:center;
+}
+.blocked .why{font-size:14px;color:var(--red);letter-spacing:.1em;
+  text-transform:uppercase;font-weight:600}
+.blocked .who{font-size:11px;color:var(--dim);margin-top:6px;letter-spacing:.06em}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,211,238,.5)}
+  100%{box-shadow:0 0 0 14px rgba(34,211,238,0)}}
+.flash{animation:pulse .5s ease-out}
+
+/* ---- CAN nodes ---- */
+.node-grid{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
+@media (max-width:760px){.node-grid{grid-template-columns:1fr}}
+.node{
+  background:#0b1119;border:1px solid var(--line);
+  border-radius:11px;padding:13px;border-left-width:3px;
+  transition:border-color .2s ease,box-shadow .2s ease;
+}
+.node.active{border-left-color:var(--green)}
+.node.passive{border-left-color:var(--amber);
+  box-shadow:inset 0 0 24px rgba(251,191,36,.06)}
+.node.off{border-left-color:var(--red);
+  box-shadow:inset 0 0 26px rgba(239,68,68,.09)}
+.node .hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.node .nm{font-size:12px;font-weight:600;letter-spacing:.09em}
+.node .cid{font-size:11px;color:var(--dim);
+  font-family:Consolas,"SF Mono",Menlo,monospace}
+.node .state{font-size:10px;letter-spacing:.14em;text-transform:uppercase;
+  margin-top:9px;font-weight:600}
+.node.active .state{color:var(--green)}
+.node.passive .state{color:var(--amber)}
+.node.off .state{color:var(--red)}
+.tecbar{position:relative;height:9px;border-radius:5px;background:#070b11;
+  border:1px solid var(--line);margin-top:9px;overflow:hidden}
+.tecbar i{display:block;height:100%;width:0;transition:width .25s ease}
+.node.active .tecbar i{background:linear-gradient(90deg,#065f46,var(--green))}
+.node.passive .tecbar i{background:linear-gradient(90deg,#92400e,var(--amber))}
+.node.off .tecbar i{background:linear-gradient(90deg,#7f1d1d,var(--red))}
+/* 128 = Error Passive threshold, marked so the state change has a
+   visible reference point on the bar rather than only a text label. */
+.tecbar::after{content:"";position:absolute;top:0;bottom:0;left:50%;
+  width:1px;background:#53687f}
+.node .foot{display:flex;justify-content:space-between;
+  font-size:11px;color:var(--dim);margin-top:9px}
+.node .foot b{color:var(--text);font-weight:600;
+  font-family:Consolas,"SF Mono",Menlo,monospace}
+.node .tx{font-size:10px;letter-spacing:.08em;margin-top:7px;color:var(--dim)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>CAN BUS <span>VEHICLE VISUALIZER</span></h1>
+  <div class="chips">
+    <div class="chip"><span class="dot" id="linkDot"></span>
+      <span id="linkTxt">connecting</span></div>
+    <div class="chip">Input <b id="srcTxt">--</b></div>
+    <div class="chip">Remote <b id="remoteTxt">-- / --</b></div>
+    <div class="chip">SW1 <b id="sw1Txt">--</b> &nbsp; SW2 <b id="sw2Txt">--</b></div>
+  </div>
+</header>
+
+<main>
+  <!-- ============ TACHOMETER ============ -->
+  <section class="card" id="tach">
+    <h2>Engine RPM</h2>
+    <div class="gauge">
+      <svg viewBox="0 0 240 240" id="tachSvg">
+        <circle cx="120" cy="120" r="100" fill="none" stroke="#151e29"
+                stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="471.24 628.32"
+                transform="rotate(135 120 120)"/>
+        <!-- redline band, drawn under the value arc -->
+        <circle cx="120" cy="120" r="100" fill="none" stroke="#4a1414"
+                stroke-width="14" stroke-linecap="butt"
+                stroke-dasharray="78.5 628.32"
+                transform="rotate(312 120 120)"/>
+        <circle cx="120" cy="120" r="100" fill="none" stroke="var(--amber)"
+                stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="0 628.32"
+                transform="rotate(135 120 120)" id="tachArc"/>
+        <g id="tachTicks"></g>
+        <line x1="120" y1="120" x2="196" y2="120" class="needle" id="tachNeedle"/>
+        <circle cx="120" cy="120" r="9" class="needle-hub"/>
+      </svg>
+      <div class="readout">
+        <div class="val" id="rpmVal">0</div>
+        <div class="unit">rev / min</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CAR SCENE ============ -->
+  <section class="card" id="scene">
+    <h2>Vehicle</h2>
+    <div class="stage">
+      <canvas id="carCanvas"></canvas>
+      <div class="viewbtns">
+        <button id="btnSpin" title="Slowly orbit the camera">Auto</button>
+        <button id="btnReset" title="Back to the default camera">Reset</button>
+      </div>
+      <div class="hint">drag to orbit &middot; scroll to zoom</div>
+      <div class="loading" id="loadTxt">loading model</div>
+      <div class="credit">Ferrari 458 Italia model by vicent091036</div>
+      <div class="err" id="glErr">
+        3D view unavailable &mdash; this browser reported no WebGL2 context.<br>
+        Everything else on this page still works.
+      </div>
+    </div>
+    <div class="badge-row">
+      <div class="badge acc" id="accBadge">ACC</div>
+      <div class="badge brk" id="brkBadge">BRAKE</div>
+    </div>
+  </section>
+
+  <!-- ============ SPEEDOMETER ============ -->
+  <section class="card" id="speedo">
+    <h2>Vehicle Speed</h2>
+    <div class="gauge">
+      <svg viewBox="0 0 240 240" id="speedSvg">
+        <circle cx="120" cy="120" r="100" fill="none" stroke="#151e29"
+                stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="471.24 628.32"
+                transform="rotate(135 120 120)"/>
+        <circle cx="120" cy="120" r="100" fill="none" stroke="var(--cyan)"
+                stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="0 628.32"
+                transform="rotate(135 120 120)" id="speedArc"/>
+        <g id="speedTicks"></g>
+        <line x1="120" y1="120" x2="196" y2="120" class="needle" id="speedNeedle"/>
+        <circle cx="120" cy="120" r="9" class="needle-hub"/>
+      </svg>
+      <div class="readout">
+        <div class="val" id="spdVal">0</div>
+        <div class="unit">km / h</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PEDALS ============ -->
+  <section class="card" id="pedals">
+    <h2>Driver Input</h2>
+    <div class="pedal">
+      <div class="top"><span>Throttle</span><b id="thrPct">0%</b></div>
+      <div class="bar thr"><i id="thrBar"></i></div>
+      <div class="sub">controller sent <span id="thrSent">0</span>%</div>
+    </div>
+    <div class="pedal">
+      <div class="top"><span>Brake</span><b id="brkPct">0%</b></div>
+      <div class="bar brk"><i id="brkBar"></i></div>
+      <div class="sub">controller sent <span id="brkSent">0</span>%</div>
+    </div>
+  </section>
+
+  <!-- ============ LAST FRAME ============ -->
+  <section class="card" id="bus">
+    <h2>Bus Activity</h2>
+    <div id="frameOk">
+      <div class="frame-id" id="frId">--</div>
+      <div class="frame-name" id="frName">waiting for board</div>
+      <div class="bytes" id="frBytes"></div>
+      <div class="kv"><span>CRC-15</span><b id="frCrc">--</b></div>
+    </div>
+    <div class="blocked" id="frameBad" style="display:none">
+      <div class="why" id="frWhy">--</div>
+      <div class="who" id="frWho">--</div>
+    </div>
+  </section>
+
+  <!-- ============ CAN NODES ============ -->
+  <section class="card" id="nodes">
+    <h2>CAN Fault Confinement &mdash; per node</h2>
+    <div class="node-grid" id="nodeGrid"></div>
+  </section>
+</main>
+
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.min.js" } }
+</script>
+<script type="module">
+/* The 3D scene lives in car3d.js. It is loaded as a module and handed to the
+   classic script below through window.__car3d - if WebGL is unavailable the
+   import simply fails and the rest of the dashboard carries on working. */
+import { createScene } from "/car3d.js";
+try {
+  const status = document.getElementById("loadTxt");
+  window.__car3d = createScene(document.getElementById("carCanvas"), (msg) => {
+    status.textContent = msg;
+    status.style.display = msg ? "block" : "none";
+  });
+  document.getElementById("btnReset")
+    .addEventListener("click", () => window.__car3d.resetView());
+  const spin = document.getElementById("btnSpin");
+  spin.addEventListener("click", () => {
+    const on = spin.classList.toggle("on");
+    window.__car3d.setAutoRotate(on);
+  });
+} catch (e) {
+  console.error(e);
+  document.getElementById("glErr").style.display = "grid";
+  document.getElementById("carCanvas").style.display = "none";
+}
+</script>
+<script>
+"use strict";
+
+/* A thrown error used to kill the whole page silently: an exception out of
+   the animation callback skips its own requestAnimationFrame, so the loop
+   stops after one frame and everything freezes with no message anywhere but
+   the console. Surface it instead, and never let one subsystem take the
+   others down with it. */
+function showFault(what, err){
+  var box = document.getElementById("glErr");
+  if(box){
+    box.style.display = "grid";
+    box.innerHTML = "<div><b>" + what + "</b><br>" +
+      String((err && (err.message || err)) || "unknown error") + "</div>";
+  }
+  console.error(what, err);
+}
+window.addEventListener("error", function(e){ showFault("Script error", e.error || e.message); });
+window.addEventListener("unhandledrejection", function(e){ showFault("Load failed", e.reason); });
+
+/* ------------------------------------------------------------------
+   Gauge geometry. Both dials sweep 270 degrees, starting at the SVG
+   135-degree mark (lower left) and ending at 405 (lower right), which is
+   why every arc below is drawn on a circle rotated by 135 and every needle
+   angle is 135 + fraction * 270.
+------------------------------------------------------------------ */
+var SWEEP = 270, START = 135, R = 100, CIRC = 2 * Math.PI * R, ARC = CIRC * 0.75;
+var SPEED_MAX = 240, RPM_MAX = 6000;
+
+function buildTicks(groupId, max, step, labelEvery){
+  var g = document.getElementById(groupId), parts = [];
+  for(var v = 0; v <= max; v += step){
+    var f = v / max, a = (START + f * SWEEP) * Math.PI / 180;
+    var major = (v % (step * labelEvery) === 0);
+    var r1 = major ? 78 : 84, r2 = 90;
+    var x1 = 120 + Math.cos(a) * r1, y1 = 120 + Math.sin(a) * r1;
+    var x2 = 120 + Math.cos(a) * r2, y2 = 120 + Math.sin(a) * r2;
+    parts.push('<line class="tick' + (major ? ' major' : '') + '" x1="' + x1.toFixed(1) +
+               '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) +
+               '" y2="' + y2.toFixed(1) + '"/>');
+    if(major){
+      var lx = 120 + Math.cos(a) * 64, ly = 120 + Math.sin(a) * 64 + 4;
+      parts.push('<text class="tick-label" x="' + lx.toFixed(1) + '" y="' +
+                 ly.toFixed(1) + '">' + v + '</text>');
+    }
+  }
+  g.innerHTML = parts.join("");
+}
+buildTicks("speedTicks", SPEED_MAX, 20, 2);   // labels every 40 km/h
+buildTicks("tachTicks",  RPM_MAX,  500, 2);   // labels every 1000 rpm
+
+var NODE_META = [
+  { name:"ENGINE_RPM",     id:"0x0C0" },
+  { name:"VEHICLE_SPEED",  id:"0x0D0" },
+  { name:"THROTTLE_BRAKE", id:"0x0F0" }
+];
+(function buildNodes(){
+  var g = document.getElementById("nodeGrid"), parts = [];
+  for(var i = 0; i < 3; i++){
+    parts.push(
+      '<div class="node active" id="nd' + i + '">' +
+        '<div class="hd"><span class="nm">' + NODE_META[i].name + '</span>' +
+        '<span class="cid">' + NODE_META[i].id + '</span></div>' +
+        '<div class="state" id="ndState' + i + '">--</div>' +
+        '<div class="tecbar"><i id="ndBar' + i + '"></i></div>' +
+        '<div class="foot"><span>TEC</span><b id="ndTec' + i + '">--</b></div>' +
+        '<div class="tx" id="ndTx' + i + '">--</div>' +
+      '</div>');
+  }
+  g.innerHTML = parts.join("");
+})();
+
+/* ------------------------------------------------------------------
+   Live state. The board only refreshes a few times a second, so the
+   needles, wheels and road are interpolated toward the latest values on
+   every animation frame instead of snapping - otherwise the whole scene
+   visibly steps at the board's loop rate.
+------------------------------------------------------------------ */
+var target = { speed:0, rpm:0, throttle:0, brake:0 };
+var shown  = { speed:0, rpm:0, throttle:0, brake:0 };
+var lastT = performance.now();
+var lastFrameSeq = -1, lastPacketAt = 0, braking = false, car3dFailed = false;
+
+function setGauge(arcId, needleId, frac){
+  frac = Math.max(0, Math.min(1, frac));
+  document.getElementById(arcId)
+    .setAttribute("stroke-dasharray", (ARC * frac).toFixed(2) + " " + CIRC.toFixed(2));
+  document.getElementById(needleId)
+    .setAttribute("transform", "rotate(" + (START + frac * SWEEP).toFixed(2) + " 120 120)");
+}
+
+function tick(now){
+  var dt = Math.min((now - lastT) / 1000, 0.1);
+  lastT = now;
+
+  for(var k in shown) shown[k] += (target[k] - shown[k]) * Math.min(dt * 7, 1);
+
+  setGauge("speedArc", "speedNeedle", shown.speed / SPEED_MAX);
+  setGauge("tachArc",  "tachNeedle",  shown.rpm   / RPM_MAX);
+  document.getElementById("spdVal").textContent = Math.round(shown.speed);
+  document.getElementById("rpmVal").textContent = Math.round(shown.rpm);
+
+  /* The 3D scene derives both the wheel rotation and the ground scroll from
+     this one speed, in real units, so they cannot drift apart - see the
+     header comment in car3d.js. It is handed the smoothed speed so it stays
+     in step with the needle rather than with the board's slow update rate. */
+  if(window.__car3d && !car3dFailed){
+    try {
+      window.__car3d.update(dt, shown.speed, braking, shown.brake);
+    } catch(err){
+      car3dFailed = true;              // report once, keep the dials running
+      showFault("3D scene stopped", err);
+    }
+  }
+
+  /* Stale-data guard: the link can stay open while the board stops
+     talking (unplugged, reset, held in a breakpoint). Say so rather than
+     leaving a frozen dial looking live. */
+  if(lastPacketAt && now - lastPacketAt > 3000) setLink("warn", "no board data");
+
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+function setLink(cls, txt){
+  document.getElementById("linkDot").className = "dot " + cls;
+  document.getElementById("linkTxt").textContent = txt;
+}
+
+function renderNodes(nodes){
+  for(var i = 0; i < 3; i++){
+    var n = nodes[i] || {};
+    var tec = n.tec == null ? 0 : n.tec;
+    var state = n.state || "--";
+    var cls = state.indexOf("BUS OFF") === 0 ? "off"
+            : state.indexOf("PASSIVE") >= 0  ? "passive" : "active";
+    document.getElementById("nd" + i).className = "node " + cls;
+    document.getElementById("ndState" + i).textContent = state;
+    document.getElementById("ndTec" + i).textContent = tec;
+    document.getElementById("ndBar" + i).style.width = (tec / 255 * 100) + "%";
+    document.getElementById("ndTx" + i).textContent = "TX: " + (n.tx || "--");
+  }
+}
+
+function renderActivity(a, seq){
+  var ok = document.getElementById("frameOk"), bad = document.getElementById("frameBad");
+  if(!a || !a.kind){ return; }
+  if(a.kind === "blocked"){
+    ok.style.display = "none"; bad.style.display = "block";
+    document.getElementById("frWhy").textContent =
+      a.reason === "IS BUS OFF" ? "No frame — bus off" : "No frame — suspend transmission";
+    document.getElementById("frWho").textContent = a.node || "";
+    return;
+  }
+  ok.style.display = "block"; bad.style.display = "none";
+  document.getElementById("frId").textContent = "0x" + (a.id || "---");
+  document.getElementById("frName").textContent = a.msg || "";
+  document.getElementById("frCrc").textContent = "0x" + (a.crc || "----");
+  var bytes = (a.data || "").trim().split(/\s+/).filter(Boolean);
+  document.getElementById("frBytes").innerHTML =
+    bytes.map(function(b){ return '<div class="byte">' + b + "</div>"; }).join("");
+  if(seq !== lastFrameSeq){
+    lastFrameSeq = seq;
+    ok.classList.remove("flash"); void ok.offsetWidth; ok.classList.add("flash");
+  }
+}
+
+function apply(s){
+  lastPacketAt = performance.now();
+  setLink("ok", "live");
+
+  target.speed    = s.b_speed || 0;
+  target.rpm      = s.b_rpm || 0;
+  target.throttle = s.b_throttle || 0;
+  target.brake    = s.b_brake_level || 0;
+
+  document.getElementById("thrPct").textContent = (s.b_throttle || 0) + "%";
+  document.getElementById("brkPct").textContent = (s.b_brake_level || 0) + "%";
+  document.getElementById("thrBar").style.width = (s.b_throttle || 0) + "%";
+  document.getElementById("brkBar").style.width = (s.b_brake_level || 0) + "%";
+  document.getElementById("thrSent").textContent = s.throttle || 0;
+  document.getElementById("brkSent").textContent = s.brake || 0;
+
+  braking = !!s.b_brake_engaged;
+  var accel = (s.b_throttle || 0) > 5 && !braking;
+  document.getElementById("accBadge").classList.toggle("on", accel);
+  document.getElementById("brkBadge").classList.toggle("on", braking);
+
+  document.getElementById("srcTxt").textContent = s.input_source || "--";
+  document.getElementById("remoteTxt").textContent =
+    (s.remote_ok || 0) + " ok / " + (s.remote_rejected || 0) + " rej";
+  document.getElementById("sw1Txt").textContent = s.sw1 ? "DOWN" : "--";
+  document.getElementById("sw2Txt").textContent = s.sw2 ? "DOWN" : "--";
+
+  renderNodes(s.nodes || []);
+  renderActivity(s.activity, s.seq);
+}
+
+var es = new EventSource("/events");
+es.onopen = function(){ setLink("warn", "waiting for board"); };
+es.onmessage = function(e){
+  try { apply(JSON.parse(e.data)); } catch(err){ /* ignore a partial frame */ }
+};
+es.onerror = function(){ setLink("bad", "disconnected"); };
+</script>
+</body>
+</html>

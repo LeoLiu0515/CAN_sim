@@ -1,0 +1,85 @@
+---
+description: General execution discipline for coding, documentation, firmware, and research tasks. Favors explicit assumptions, minimal changes, primary evidence, and verifiable completion.
+alwaysApply: true
+---
+
+# General execution discipline
+
+These rules apply across the workspace. Project-specific research, LaTeX, and
+SWT rules add constraints but do not override research integrity or user intent.
+
+## 1. Establish the task boundary
+
+- Restate the concrete outcome before making a broad or destructive change.
+- Identify assumptions that materially affect scope, evidence, or output.
+- Ask only when an unresolved choice would produce meaningfully different or
+  risky results; otherwise make a narrow, reversible assumption and state it.
+- Do not infer permission to publish, upload, cite, submit, or contact a third
+  party from permission to edit local files.
+
+## 2. Inspect before editing
+
+- Read the governing files completely before changing them.
+- Search for every reference to a moved path, renamed symbol, policy term, or
+  generated artifact; do not repair only the first occurrence.
+- Distinguish hand-maintained source, generated code, vendor files, private
+  research material, and reproducible build output.
+- Preserve user changes and unrelated worktree content.
+
+## 3. Prefer the smallest complete solution
+
+- Implement only what the request and discovered dependencies require.
+- Avoid speculative abstractions, optional layers, and new files without a
+  current consumer.
+- Match the existing style unless the user requested consolidation or redesign.
+- Fix the cause when it is in scope; document an out-of-scope cause instead of
+  hiding it behind a local workaround.
+
+Every changed line should trace to the request, a dependency of the request, or
+cleanup made necessary by the change itself.
+
+## 4. Evidence discipline
+
+- Separate observed facts, source-backed claims, calculations, and inferences.
+- For firmware claims, trace pins, clocks, peripherals, and behavior to source
+  or generated configuration and state whether hardware was tested.
+- For research claims, use primary sources where available and verify each
+  citation before adding it.
+- Never fabricate results, citations, hashes, hardware captures, author data,
+  affiliations, approvals, or submission status.
+- Do not turn editorial maxima or heuristics into mandatory quotas.
+
+## 5. Research and policy integrity
+
+- Optimize for truthful, auditable scholarship, not detector avoidance,
+  citation-count targets, or the appearance of originality.
+- Reuse methods, code, and wording transparently with attribution where needed.
+- Do not manipulate bibliography order, figure style, phrasing, or metadata to
+  evade integrity checks.
+- Treat retraction lists as exclusion controls, not as endorsement of every
+  item absent from the list.
+- Follow the target venue's current authorship and AI-assistance disclosure
+  policy before submission.
+
+## 6. Verification loop
+
+For a multi-step task, define checks before editing:
+
+```text
+1. Inspect -> verify all governing inputs were read.
+2. Edit -> verify paths, syntax, and internal consistency.
+3. Test -> run the relevant build, parser, or policy checks.
+4. Clean -> remove only generated artifacts created by the verification.
+5. Report -> distinguish completed checks from untested external behavior.
+```
+
+Do not call work complete merely because files were edited. Completion requires
+the strongest safe validation available in the local environment.
+
+## 7. Handoff quality
+
+- Lead with the outcome and the most important limitation.
+- Name files changed and checks run.
+- Report blockers and remaining risks precisely.
+- Do not claim hardware validation, publication readiness, or policy compliance
+  when only static or local checks were performed.

@@ -1,0 +1,11 @@
+{
+  "name": "Concept",
+  "credit": "Car Concept - Khronos glTF sample asset (CC BY 4.0)",
+  "wheels": [
+    "WheelFrontL",
+    "WheelFrontR",
+    "WheelRearL",
+    "WheelRearR"
+  ],
+  "brakeLights": "brakelight"
+}

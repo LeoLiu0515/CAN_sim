@@ -1,0 +1,71 @@
+# Private research workspace (manuscripts, workbooks, figures, scripts, data)
+/paper/
+
+# MPLAB X build and debug output
+/CAN_lab.X/build/
+/CAN_lab.X/dist/
+/CAN_lab.X/debug/
+
+# Keep MPLAB dependency flags trackable; generated makefiles reference them.
+!/CAN_lab.X/.generated_files/
+!/CAN_lab.X/.generated_files/flags/
+!/CAN_lab.X/.generated_files/flags/default/
+!/CAN_lab.X/.generated_files/flags/default/*
+
+# MPLAB X machine-local/session state and volatile MCC autosaves
+/CAN_lab.X/nbproject/private/
+/CAN_lab.X/mcc-manifest-autosave.yml
+*-autosave.yml
+
+# Compiled firmware and dependency artifacts
+*.o
+*.d
+*.elf
+*.hex
+*.map
+*.cof
+*.srec
+*.lst
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# LaTeX generated files (final source assets remain trackable outside paper/)
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+
+# Local dependency and tool caches
+node_modules/
+.cache/
+
+# Local secrets and environment overrides
+.env
+.env.*
+!.env.example
+
+# Editor, OS, and temporary files (Cursor rules remain tracked)
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp
+*~
