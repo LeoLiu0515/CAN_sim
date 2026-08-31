@@ -735,9 +735,37 @@ export function createScene(canvas, onStatus) {
     }
   }
 
+  // Right-stick camera orbit. camX/camY are raw stick deflection (-1..1),
+  // not a position, so this treats them as a rotation RATE - holding the
+  // stick over keeps turning, same feel as a flight-stick camera - rather
+  // than mapping deflection straight to an angle, which would snap the
+  // view to wherever the stick last was. Reused across calls to avoid a
+  // fresh allocation every frame.
+  const ORBIT_RATE = 2.0;   // radians/second at full deflection
+  const orbitOffset = new THREE.Vector3();
+  const orbitSpherical = new THREE.Spherical();
+
+  function orbitCamera(dt, camX, camY) {
+    if (!camX && !camY) return;   // deadzoned to exactly 0 by the sender when idle
+    orbitOffset.copy(camera.position).sub(controls.target);
+    orbitSpherical.setFromVector3(orbitOffset);
+    orbitSpherical.theta -= camX * ORBIT_RATE * dt;
+    orbitSpherical.phi = THREE.MathUtils.clamp(
+      orbitSpherical.phi + camY * ORBIT_RATE * dt,
+      0.05, controls.maxPolarAngle);   // stay off both poles - same ceiling as mouse drag
+    orbitOffset.setFromSpherical(orbitSpherical);
+    camera.position.copy(controls.target).add(orbitOffset);
+    // controls.update() re-derives its own spherical state from the
+    // camera's CURRENT position every call, so moving it here and calling
+    // that next (already happens below) is enough - no separate API to
+    // tell OrbitControls "rotate by this delta" is needed.
+  }
+
   /* speedKmh and brakeLevel come from the board, already smoothed by the
    * caller so this stays fluid between the board's own updates. */
-  function update(dt, speedKmh, braking, brakeLevel) {
+  function update(dt, speedKmh, braking, brakeLevel, camX, camY) {
+    orbitCamera(dt, camX || 0, camY || 0);
+
     const v = speedKmh / 3.6;                 // m/s - the single source for both
 
     if (car) {
@@ -825,6 +853,8 @@ export function createScene(canvas, onStatus) {
       get car() { return car; },
       get carRoot() { return carRoot; },
       get scene() { return scene; },
+      get camera() { return camera; },
+      get controls() { return controls; },
       groundGap() {
         if (!car) return null;
         const bodyBox = new THREE.Box3().setFromObject(car.group);

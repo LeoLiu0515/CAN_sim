@@ -16,6 +16,7 @@ Default mapping:
 
     R2 trigger  throttle
     L2 trigger  brake
+    Right stick orbit the 3D camera in the browser dashboard
     Cross       error on Node 0 (ENGINE_RPM)     - same node the board's SW1 hits
     Circle      error on Node 1 (VEHICLE_SPEED)
     Square      error on Node 2 (THROTTLE_BRAKE)
@@ -169,6 +170,8 @@ _PANEL_LINES = 6   # board readback + 3 node rows + last CAN activity
 _panel = {
     "throttle": 0,          # last value this script sent
     "brake": 0,
+    "cam_x": 0.0,           # right stick deflection (-1..1), for orbiting the 3D camera
+    "cam_y": 0.0,
     "b_rpm": 0,             # values read back from the board
     "b_speed": 0,
     "b_throttle": 0,
@@ -486,6 +489,15 @@ def run(pad, link, args):
         throttle = trigger_to_percent(pad.get_axis(args.throttle_axis))
         brake = trigger_to_percent(pad.get_axis(args.brake_axis))
 
+        # Right stick orbits the 3D camera. Sent as raw deflection (-1..1),
+        # not a position - the page turns it into a rotation RATE each
+        # frame, same feel as a flight-stick camera, so holding it over
+        # keeps turning rather than snapping to an angle.
+        cam_x = pad.get_axis(args.cam_x_axis)
+        cam_y = pad.get_axis(args.cam_y_axis)
+        if abs(cam_x) < args.cam_deadzone: cam_x = 0.0
+        if abs(cam_y) < args.cam_deadzone: cam_y = 0.0
+
         # Resent every tick rather than only on change. The board's receive
         # buffer is tiny and a busy cycle can still drop a character, and it
         # rejects any line that is not exactly three digits. Resending means a
@@ -505,6 +517,8 @@ def run(pad, link, args):
         with _panel_lock:
             _panel["throttle"] = throttle
             _panel["brake"] = brake
+            _panel["cam_x"] = round(cam_x, 3)
+            _panel["cam_y"] = round(cam_y, 3)
         _redraw_panel()
         time.sleep(interval)
 
@@ -517,6 +531,10 @@ def main():
                     help="print live axis and button indices, then exit")
     ap.add_argument("--throttle-axis", type=int, default=5, help="R2 axis index (default 5)")
     ap.add_argument("--brake-axis", type=int, default=4, help="L2 axis index (default 4)")
+    ap.add_argument("--cam-x-axis", type=int, default=2, help="right stick X, orbits the 3D camera (default 2)")
+    ap.add_argument("--cam-y-axis", type=int, default=3, help="right stick Y, orbits the 3D camera (default 3)")
+    ap.add_argument("--cam-deadzone", type=float, default=0.15,
+                    help="right stick deadzone, 0-1 (default 0.15)")
     ap.add_argument("--error-button-0", type=int, default=0,
                     help="Cross button index, errors Node 0 / ENGINE_RPM (default 0)")
     ap.add_argument("--error-button-1", type=int, default=1,
@@ -540,7 +558,7 @@ def main():
             print()
         return
 
-    for axis in (args.throttle_axis, args.brake_axis):
+    for axis in (args.throttle_axis, args.brake_axis, args.cam_x_axis, args.cam_y_axis):
         if axis >= pad.get_numaxes():
             sys.exit(f"Axis {axis} does not exist on this controller "
                      f"({pad.get_numaxes()} axes). Run with --probe.")

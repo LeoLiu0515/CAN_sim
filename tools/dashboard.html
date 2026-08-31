@@ -510,6 +510,7 @@ var target = { speed:0, rpm:0, throttle:0, brake:0 };
 var shown  = { speed:0, rpm:0, throttle:0, brake:0 };
 var lastT = performance.now();
 var lastFrameSeq = -1, lastPacketAt = 0, braking = false, car3dFailed = false;
+var camX = 0, camY = 0;   // right-stick 3D camera orbit, from ds4_control.py
 
 function setGauge(arcId, needleId, frac){
   frac = Math.max(0, Math.min(1, frac));
@@ -536,7 +537,7 @@ function tick(now){
      in step with the needle rather than with the board's slow update rate. */
   if(window.__car3d && !car3dFailed){
     try {
-      window.__car3d.update(dt, shown.speed, braking, shown.brake);
+      window.__car3d.update(dt, shown.speed, braking, shown.brake, camX, camY);
     } catch(err){
       car3dFailed = true;              // report once, keep the dials running
       showFault("3D scene stopped", err);
@@ -603,6 +604,12 @@ function apply(s){
   target.rpm      = s.b_rpm || 0;
   target.throttle = s.b_throttle || 0;
   target.brake    = s.b_brake_level || 0;
+
+  // Right-stick 3D camera orbit - sent straight from ds4_control.py, not
+  // through the board (the board has no reason to know where the camera
+  // is pointed), so it rides along on this same SSE payload unchanged.
+  camX = s.cam_x || 0;
+  camY = s.cam_y || 0;
 
   document.getElementById("thrPct").textContent = (s.b_throttle || 0) + "%";
   document.getElementById("brkPct").textContent = (s.b_brake_level || 0) + "%";

@@ -216,7 +216,8 @@ unplugged host cannot leave the throttle latched. The UART status block shows
 whether the active input source is `LOCAL` or `REMOTE`.
 
 `tools/ds4_control.py` drives this from a DualShock 4 (R2 throttle, L2 brake,
-Cross/Circle/Square for an error on Node 0/1/2) and needs
+right stick orbits the 3D camera in the browser dashboard, Cross/Circle/Square
+for an error on Node 0/1/2) and needs
 `pip install pygame pyserial`. Axis and button numbering varies between
 drivers and connection types, so run `--probe` first if the controls do not
 respond as expected:
