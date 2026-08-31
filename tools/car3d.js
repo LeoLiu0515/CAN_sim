@@ -910,8 +910,67 @@ function measureAxle(wheel) {
       pts.push(v.x, v.y, v.z);
     }
   });
+  if (pts.length / 3 < 24) return null;
+
+  const whole = covarianceAxes(pts);
+  if (!whole) return null;
+
+  if (whole.kind !== "ROD") return whole.axis;
+
+  /* Refine a rod's axle by fitting each wheel separately rather than
+   * trusting the whole fused object's own PCA.
+   *
+   * Confirmed on the Porsche: splitting the fused axle at its midpoint and
+   * measuring each half as its own disc gives left/right axles only ~4
+   * degrees apart (real toe/steer angle) - but the WHOLE object's rod axis
+   * sat 15-19 degrees from BOTH of them. Suspension and steering-knuckle
+   * geometry bundled into the same mesh as the tyres pulls the one-shot
+   * whole-object estimate well off the true spin axis, on the front axle
+   * far more than the rear (this model's front wheels are posed turned,
+   * the rear are not) - which is exactly the "front wheels wobble much
+   * worse than rear" symptom this fixes.
+   *
+   * Splitting along the already-known rod axis (projecting each point onto
+   * it and dividing at the median) reliably separates left wheel from
+   * right regardless of which world axis happens to be the axle. Each half
+   * is then just a single wheel - a disc - so the ordinary smallest-
+   * eigenvector rule applies with no further rod/disc test needed. */
+  const axis = whole.axis;
+  const projections = [];
+  for (let i = 0; i < pts.length; i += 3) {
+    projections.push((pts[i] - whole.mean[0]) * axis.x
+                    + (pts[i + 1] - whole.mean[1]) * axis.y
+                    + (pts[i + 2] - whole.mean[2]) * axis.z);
+  }
+  const sorted = projections.slice().sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+
+  const leftPts = [], rightPts = [];
+  for (let i = 0, p = 0; i < pts.length; i += 3, p++) {
+    (projections[p] < median ? leftPts : rightPts).push(pts[i], pts[i + 1], pts[i + 2]);
+  }
+  const left = covarianceAxes(leftPts);
+  const right = covarianceAxes(rightPts);
+  if (!left || !right) return whole.axis;   // one side too sparse - fall back rather than fail
+
+  // Eigenvectors have no inherent sign; align before averaging or an
+  // accidental near-180-degree mismatch would average two good axes into a
+  // near-zero vector.
+  const rightAxis = left.axis.dot(right.axis) < 0 ? right.axis.clone().negate() : right.axis;
+  return left.axis.clone().add(rightAxis).normalize();
+}
+
+/* Covariance-based principal axes of a flat [x,y,z,x,y,z,...] point array.
+ * Returns the rod axis (largest eigenvalue direction) and the disc axis
+ * (smallest), classified by whichever eigenvalue is the bigger outlier
+ * relative to the implied middle one - large for a rod (elongated: an axle
+ * or a fused pair of wheels), small for a disc (flat: a single wheel's
+ * tyre, rim, or brake disc). Both power iterations converge in a handful
+ * of steps because the eigenvalues are always well separated for these
+ * shapes - no general eigensolver needed. */
+function covarianceAxes(pts) {
   const n = pts.length / 3;
-  if (n < 24) return null;
+  if (n < 8) return null;
 
   let mx = 0, my = 0, mz = 0;
   for (let i = 0; i < pts.length; i += 3) { mx += pts[i]; my += pts[i + 1]; mz += pts[i + 2]; }
@@ -946,10 +1005,9 @@ function measureAxle(wheel) {
     return v.x * cx + v.y * cy + v.z * cz;
   };
 
-  // Largest eigenvector of C (the rod candidate) directly; smallest via
-  // (trace*I - C), which swaps the ordering so the smallest becomes that
-  // matrix's dominant eigenvector - same trick as the original disc-only
-  // version, kept because it converges in a handful of iterations.
+  // Largest eigenvector of C directly; smallest via (trace*I - C), which
+  // swaps the ordering so the smallest becomes that matrix's dominant
+  // eigenvector.
   const rodAxis = power(C);
   const discAxis = power([tr - xx, -xy, -xz, -xy, tr - yy, -yz, -xz, -yz, tr - zz]);
   if (!rodAxis || !discAxis) return null;
@@ -958,12 +1016,10 @@ function measureAxle(wheel) {
   const lambdaMin = rayleigh(discAxis);
   const lambdaMid = tr - lambdaMax - lambdaMin;   // the one eigenvalue neither power iteration found
 
-  // Whichever end is the bigger outlier relative to the middle eigenvalue
-  // is the one that carries the axle's signature - large for a rod,
-  // small for a disc.
   const rodRatio = lambdaMid > 1e-9 ? lambdaMax / lambdaMid : Infinity;
   const discRatio = lambdaMin > 1e-9 ? lambdaMid / lambdaMin : Infinity;
-  return rodRatio > discRatio ? rodAxis : discAxis;
+  const isRod = rodRatio > discRatio;
+  return { axis: isRod ? rodAxis : discAxis, kind: isRod ? "ROD" : "DISC", mean: [mx, my, mz] };
 }
 
 /* Hides any mesh that is a baked backdrop rather than part of the car: flat
@@ -1033,8 +1089,17 @@ function addContactShadow(scene, fit, spec) {
   // carries the measured orientation rotation, so a plane added there would
   // be tilted by it, and carRoot carries the braking pitch, which would tip
   // the shadow into the road.
+  //
+  // Positioned at fit.centre's X/Z rather than left at the world origin.
+  // orientFromWheels() only ever adjusts group's Y (to ground it) - X and Z
+  // stay at the model's raw, as-authored offset from its own local origin,
+  // which is not necessarily near (0,0). Confirmed on CarConcept: its body
+  // sits 0.24 m off origin along the car's own length, so a shadow fixed at
+  // the origin left a gap past the far end of the shadow with nothing under
+  // it - which reads as that end of the car floating, not as a car with a
+  // slightly misplaced shadow.
   const holder = new THREE.Group();
-  holder.position.y = 0.006;           // just clear of the road, no z-fighting
+  holder.position.set(fit.centre.x, 0.006, fit.centre.z);   // 0.006: just clear of the road, no z-fighting
   scene.add(holder);
 
   let mesh;
