@@ -1,5 +1,23 @@
 # CAN Bus Educational Demo
 
+<!--
+  TODO: replace this with a real screenshot or GIF before sharing the repo
+  link anywhere - this is the first thing anyone sees.
+
+  What to capture: tools/dashboard.html running against the real board (run
+  tools/run_ds4.bat, it opens the dashboard in a browser automatically) -
+  the 3D car, the gauges, and the per-node CAN fault-confinement panel all
+  visible at once. A GIF showing the car accelerating/braking with the
+  brake light and gauges reacting live is more convincing than a static
+  shot, but a static screenshot is fine as a placeholder.
+
+  How to add it once captured:
+    1. Save the file as docs/dashboard.gif (or .png) in this repo.
+    2. Replace the line below with:
+       ![Live dashboard](docs/dashboard.gif)
+-->
+**[screenshot/GIF of the 3D dashboard goes here]**
+
 This repository contains a compact embedded-systems demonstration for teaching
 CAN concepts with a PIC32CM3204GV00048 on the APP-MASTERS25-1 board.
 
